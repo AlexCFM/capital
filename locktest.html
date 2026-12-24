@@ -34,6 +34,9 @@ td:first-child { font-weight: 700; width: 28px; }
   <li>Следующий вариант. В конце — скриншот таблицы.</li>
 </ol>
 
+<p id="swline">Service worker: проверяю…</p>
+<button id="swoff" hidden><b>Отключить service worker и перезагрузить</b><small>потом снова проверь вариант A</small></button>
+
 <div id="variants"></div>
 <div class="row"><button id="stop">Стоп</button><button id="clear">Сбросить всё</button></div>
 
@@ -170,6 +173,26 @@ document.getElementById('stop').addEventListener('click', function(){ log('СТ�
   document.querySelectorAll('[data-v]').forEach(function(b){ b.classList.remove('on'); }); });
 document.getElementById('clear').addEventListener('click', function(){ localStorage.removeItem(KEY_LOG); localStorage.removeItem(KEY_RES); render(); });
 render();
+
+// The rizz site installs a service worker; the stub on capitalfm.moscow has none.
+var swline = document.getElementById('swline'), swoff = document.getElementById('swoff');
+if (!('serviceWorker' in navigator)){
+  swline.textContent = 'Service worker: не поддерживается';
+} else {
+  navigator.serviceWorker.getRegistrations().then(function(regs){
+    var ctl = !!navigator.serviceWorker.controller;
+    swline.textContent = 'Service worker: ' + (regs.length ? 'установлен' : 'нет') +
+      (ctl ? ', управляет этой страницей' : ', страницей не управляет');
+    swline.style.color = regs.length ? '#ffb020' : '#57d977';
+    if (regs.length) swoff.hidden = false;
+    log('SW: регистраций ' + regs.length + (ctl ? ', управляет' : ''));
+  });
+  swoff.addEventListener('click', function(){
+    navigator.serviceWorker.getRegistrations().then(function(regs){
+      return Promise.all(regs.map(function(r){ return r.unregister(); }));
+    }).then(function(){ log('SW отключён, перезагрузка'); location.reload(); });
+  });
+}
 </script>
 </body>
 </html>
