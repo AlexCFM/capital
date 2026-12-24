@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>CAPITAL — тест блокировки экрана</title>
+<style>
+body { margin: 0; padding: 18px; font: 16px/1.45 -apple-system, sans-serif; background: #111; color: #eee; }
+h1 { font-size: 19px; margin: 0 0 6px; }
+p { margin: 6px 0 14px; color: #bbb; }
+button { display: block; width: 100%; margin: 0 0 10px; padding: 15px; font-size: 16px; text-align: left;
+         border: 1px solid #444; border-radius: 12px; background: #1d1d1d; color: #fff; }
+button.on { border-color: #e4002b; background: #3a0d16; }
+button b { display: block; font-size: 17px; }
+#stop { text-align: center; background: #333; }
+#log { margin-top: 14px; font: 13px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; background: #000; padding: 10px; border-radius: 10px; }
+</style>
+</head>
+<body>
+<h1>Тест: играет ли эфир при блокировке</h1>
+<p>Нажми вариант → дождись звука → заблокируй телефон → подожди 30 секунд → разблокируй.
+Повтори для каждого варианта. Потом пришли скриншот журнала.</p>
+
+<button data-v="A"><b>A — как на заглушке</b>обычный плеер, без карточки на экране блокировки</button>
+<button data-v="B"><b>B — + карточка «Сейчас играет»</b>название, обложка и кнопки на экране блокировки</button>
+<button data-v="C"><b>C — + статус «играет» (как сейчас на сайте)</b>то же, что B, плюс сайт сам сообщает iPhone, что идёт воспроизведение</button>
+<button id="stop">Стоп</button>
+<button id="clear" style="text-align:center">Очистить журнал</button>
+<div id="log"></div>
+
+<audio id="a" preload="none"></audio>
+<script>
+var STREAM = 'https://icecast-vgtrk.cdnvideo.ru/capitalfmmp3';
+var audio = document.getElementById('a');
+var logEl = document.getElementById('log');
+var KEY = 'capitalLockTest';
+var variant = '-';
+
+function read(){ try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } }
+function render(){ logEl.textContent = read().slice().reverse().join('\n'); }
+function log(what){
+  var d = new Date(), p = function(n){ return (n < 10 ? '0' : '') + n; };
+  var e = read();
+  e.push(p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + ' [' + variant + '] ' + what +
+         ' · ' + (audio.paused ? 'PAUSED' : 'play') + ' t' + (audio.currentTime || 0).toFixed(0) + (document.hidden ? ' [hidden]' : ''));
+  try { localStorage.setItem(KEY, JSON.stringify(e.slice(-120))); } catch (x) {}
+  render();
+}
+
+['playing', 'pause', 'stalled', 'error', 'ended'].forEach(function(ev){
+  audio.addEventListener(ev, function(){ log(ev.toUpperCase()); });
+});
+document.addEventListener('visibilitychange', function(){ log(document.hidden ? '=== ЭКРАН ПОГАС' : '=== ВЕРНУЛИСЬ'); });
+
+function resetSession(){
+  if (!('mediaSession' in navigator)) return;
+  try {
+    navigator.mediaSession.metadata = null;
+    ['play', 'pause', 'stop'].forEach(function(a){ navigator.mediaSession.setActionHandler(a, null); });
+    navigator.mediaSession.playbackState = 'none';
+  } catch (e) {}
+}
+
+function start(v){
+  variant = v;
+  resetSession();
+  if (v !== 'A' && 'mediaSession' in navigator){
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: 'Тест ' + v, artist: 'CAPITAL — прямой эфир',
+      artwork: [{ src: 'apple-touch-icon.jpg', sizes: '500x500', type: 'image/jpeg' }]
+    });
+    navigator.mediaSession.setActionHandler('play', function(){ audio.play(); });
+    navigator.mediaSession.setActionHandler('pause', function(){ log('mediaSession PAUSE'); audio.pause(); });
+    navigator.mediaSession.setActionHandler('stop', function(){ log('mediaSession STOP'); audio.pause(); });
+    if (v === 'C') navigator.mediaSession.playbackState = 'playing';
+  }
+  audio.src = STREAM + '?_=' + Date.now();
+  audio.load();
+  audio.play().catch(function(e){ log('play() отказ: ' + e.name); });
+  document.querySelectorAll('[data-v]').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v') === v); });
+  log('СТАРТ варианта ' + v);
+}
+
+document.querySelectorAll('[data-v]').forEach(function(b){
+  b.addEventListener('click', function(){ start(b.getAttribute('data-v')); });
+});
+document.getElementById('stop').addEventListener('click', function(){
+  audio.pause(); audio.removeAttribute('src'); audio.load(); resetSession(); log('СТОП');
+  document.querySelectorAll('[data-v]').forEach(function(b){ b.classList.remove('on'); });
+});
+document.getElementById('clear').addEventListener('click', function(){ localStorage.removeItem(KEY); render(); });
+render();
+</script>
+</body>
+</html>
