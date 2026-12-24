@@ -1016,10 +1016,26 @@
   .ios-tip[hidden]{display:none;}
   @keyframes ios-tip-in{from{opacity:0;transform:translateY(12px);}to{opacity:1;transform:none;}}
   .ios-tip-icon{width:20px;height:20px;flex-shrink:0;color:var(--red);}
-  .ios-tip p{
-    font-family:'JetBrains Mono',monospace;
-    font-size:12.5px;line-height:1.4;color:#fff;
+  .ios-tip-main{
+    flex:1;display:flex;flex-direction:column;gap:8px;
+    padding:0;margin:0;border:none;background:none;text-align:left;cursor:pointer;
+    font-family:'JetBrains Mono',monospace;font-size:12.5px;line-height:1.4;color:#fff;
   }
+  .ios-tip-title{text-decoration:underline;text-underline-offset:3px;}
+  .ios-tip-main[aria-expanded="true"] .ios-tip-title{text-decoration:none;font-weight:700;}
+  .ios-tip-steps{display:none;flex-direction:column;gap:6px;color:rgba(255,255,255,.85);}
+  .ios-tip-main[aria-expanded="true"] .ios-tip-steps{display:flex;}
+  .ios-tip-steps svg{width:15px;height:15px;vertical-align:-2px;color:var(--red);}
+  /* points at Safari's bottom toolbar, where the Share button lives */
+  .ios-tip-arrow{
+    position:fixed;left:50%;bottom:10px;z-index:61;
+    width:0;height:0;margin-left:-14px;
+    border-left:14px solid transparent;border-right:14px solid transparent;
+    border-top:20px solid var(--red);
+    animation:ios-tip-bob 1s ease-in-out infinite;
+  }
+  .ios-tip-arrow[hidden]{display:none;}
+  @keyframes ios-tip-bob{50%{transform:translateY(8px);}}
   .ios-tip-close{
     position:absolute;top:10px;right:10px;
     width:24px;height:24px;padding:0;
@@ -1030,7 +1046,7 @@
   .ios-tip-close:hover{color:#fff;}
   .ios-tip-close svg{width:14px;height:14px;}
   @media (prefers-reduced-motion:reduce){
-    .ios-tip{animation:none;}
+    .ios-tip,.ios-tip-arrow{animation:none;}
   }
 
   /* ---------- debug log (?debug=1 only) ---------- */
@@ -1540,11 +1556,21 @@
     <path d="M8 7l4-4 4 4" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="1.8" fill="none"/>
   </svg>
-  <p>Добавить CAPITAL на экран «Домой»</p>
+  <!-- Safari gives sites no way to trigger "Add to Home Screen" themselves —
+       only Safari's own Share button can. So a tap here opens a two-step
+       guide with an arrow at that button instead of doing nothing. -->
+  <button class="ios-tip-main" id="ios-tip-open" type="button" aria-expanded="false">
+    <span class="ios-tip-title">Слушать CAPITAL как приложение — значок на экране «Домой»</span>
+    <span class="ios-tip-steps">
+      <span>1. Внизу Safari нажмите «Поделиться» <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="2" fill="none"/></svg> (или «•••», затем «Поделиться»)</span>
+      <span>2. Выберите «На экран „Домой“» → «Добавить»</span>
+    </span>
+  </button>
   <button class="ios-tip-close" id="ios-tip-close" type="button" aria-label="Закрыть подсказку">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   </button>
 </div>
+<div class="ios-tip-arrow" id="ios-tip-arrow" aria-hidden="true" hidden></div>
 
 <!-- Playback event log, only with ?debug=1 — mobile Safari has no
      reachable console without a Mac, and the whole point is to see what
@@ -1777,6 +1803,22 @@
   var audio = document.getElementById('live-audio');
   var playButtons = document.querySelectorAll('.hero-play, .player-play, .np-play');
 
+  // iOS: play exactly the way the capitalfm.moscow stub does, which keeps
+  // going through a screen lock — a fresh src on every start and no
+  // Media Session metadata/playbackState from the page. The ?debug=1 log
+  // showed iOS pausing this element the moment the screen locked (PAUSE
+  // before visibilitychange); the stub does neither and keeps playing.
+  var IOS_PLAIN = /iP(hone|od|ad)/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var STREAM_URL = audio ? audio.getAttribute('src') : '';
+  var hasMediaSession = ('mediaSession' in navigator) && !IOS_PLAIN;
+  function freshSource(){
+    if (IOS_PLAIN && STREAM_URL){
+      audio.src = STREAM_URL + (STREAM_URL.indexOf('?') < 0 ? '?' : '&') + '_=' + Date.now();
+    }
+    audio.load();
+  }
+
   var mediaSessionArtworkImg = document.querySelector('.player-play img');
   var mediaSessionArtwork = mediaSessionArtworkImg
     ? [{ src: mediaSessionArtworkImg.src, sizes: '500x500', type: 'image/jpeg' }]
@@ -1830,7 +1872,7 @@
     reconnectTimer = setTimeout(function(){
       reconnectTimer = null;
       if (!userWantsPlaying) return;
-      audio.load();
+      freshSource();
       audio.play().catch(function(){ scheduleReconnect(); });
     }, delay);
   }
@@ -1848,7 +1890,7 @@
     // playbackState to 'playing' later, once the 'playing' event fires
     // after buffering) left CarPlay showing the previous app's card even
     // though Capital's stream was audibly already playing.
-    if ('mediaSession' in navigator){
+    if (hasMediaSession){
       navigator.mediaSession.metadata = new MediaMetadata({
         title: 'CAPITAL — прямой эфир',
         artist: 'Электронная музыка 24/7',
@@ -1861,7 +1903,7 @@
     // the live edge — the stream would then audibly lag behind the track
     // metadata (which always reflects what's actually on air right now).
     // load() drops that buffer so every play starts from the live stream.
-    audio.load();
+    freshSource();
     audio.play().catch(function(){ scheduleReconnect(); });
   }
   function doPause(){
@@ -1964,7 +2006,7 @@
       clearReconnect();
       clearStallWatchdog();
       setLoadingState(false); setPlayingState(true);
-      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+      if (hasMediaSession) navigator.mediaSession.playbackState = 'playing';
     });
     audio.addEventListener('waiting', function(){
       setLoadingState(true);
@@ -1977,7 +2019,7 @@
       if (userWantsPlaying) return;
       clearStallWatchdog();
       setLoadingState(false); setPlayingState(false);
-      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+      if (hasMediaSession) navigator.mediaSession.playbackState = 'paused';
     });
     audio.addEventListener('ended', function(){
       // Icecast streams don't end under normal operation — this is
@@ -1985,7 +2027,7 @@
       if (userWantsPlaying){ scheduleReconnect(); return; }
       clearStallWatchdog();
       setLoadingState(false); setPlayingState(false);
-      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none';
+      if (hasMediaSession) navigator.mediaSession.playbackState = 'none';
     });
     audio.addEventListener('error', function(){
       clearStallWatchdog();
@@ -2019,7 +2061,7 @@
           userWantsPlaying = false;
           setLoadingState(false);
           setPlayingState(false);
-          if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+          if (hasMediaSession) navigator.mediaSession.playbackState = 'paused';
         });
       } else if (audio.readyState < 3){
         // Still connected but starved — now that reconnecting is safe
@@ -2109,11 +2151,21 @@
   if (!isIOS || isStandalone) return;
   if (localStorage.getItem('capitalIOSTipDismissed') === '1') return;
 
+  var openBtn = document.getElementById('ios-tip-open');
+  var arrow = document.getElementById('ios-tip-arrow');
   function dismiss(){
     tip.hidden = true;
+    if (arrow) arrow.hidden = true;
     localStorage.setItem('capitalIOSTipDismissed', '1');
   }
   closeBtn.addEventListener('click', dismiss);
+  if (openBtn){
+    openBtn.addEventListener('click', function(){
+      var open = openBtn.getAttribute('aria-expanded') !== 'true';
+      openBtn.setAttribute('aria-expanded', String(open));
+      if (arrow) arrow.hidden = !open;
+    });
+  }
 
   audio.addEventListener('playing', function once(){
     audio.removeEventListener('playing', once);
@@ -2181,6 +2233,9 @@
 
   function setMediaSessionMeta(text){
     if (!('mediaSession' in navigator)) return;
+    // iOS: the page doesn't claim the lock-screen card (see live playback)
+    if (/iP(hone|od|ad)/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return;
     navigator.mediaSession.metadata = new MediaMetadata({
       title: text,
       artist: 'CAPITAL — прямой эфир',
