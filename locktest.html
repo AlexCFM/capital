@@ -6,52 +6,77 @@
 <meta name="robots" content="noindex">
 <title>CAPITAL — тест блокировки экрана</title>
 <style>
-body { margin: 0; padding: 18px; font: 16px/1.45 -apple-system, sans-serif; background: #111; color: #eee; }
+body { margin: 0; padding: 18px 16px 40px; font: 16px/1.45 -apple-system, sans-serif; background: #111; color: #eee; }
 h1 { font-size: 19px; margin: 0 0 6px; }
+h2 { font-size: 16px; margin: 22px 0 8px; }
 p { margin: 6px 0 14px; color: #bbb; }
-button { display: block; width: 100%; margin: 0 0 10px; padding: 15px; font-size: 16px; text-align: left;
+ol { margin: 0 0 14px; padding-left: 20px; color: #bbb; }
+button { display: block; width: 100%; margin: 0 0 10px; padding: 13px 14px; font-size: 15px; text-align: left;
          border: 1px solid #444; border-radius: 12px; background: #1d1d1d; color: #fff; }
 button.on { border-color: #e4002b; background: #3a0d16; }
-button b { display: block; font-size: 17px; }
-#stop { text-align: center; background: #333; }
-#log { margin-top: 14px; font: 13px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; background: #000; padding: 10px; border-radius: 10px; }
+button b { display: block; font-size: 16px; }
+button small { color: #aaa; }
+.row { display: flex; gap: 10px; }
+.row button { text-align: center; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+td { padding: 7px 6px; border-bottom: 1px solid #333; vertical-align: top; }
+td:first-child { font-weight: 700; width: 28px; }
+.ok { color: #57d977; } .bad { color: #ff5a6a; } .wait { color: #888; }
+#log { margin-top: 10px; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; background: #000; padding: 10px; border-radius: 10px; max-height: 40vh; overflow: auto; }
 </style>
 </head>
 <body>
-<h1>Тест: играет ли эфир при блокировке</h1>
-<p>Нажми вариант → дождись звука → заблокируй телефон → подожди 30 секунд → разблокируй.
-Повтори для каждого варианта. Потом пришли скриншот журнала.</p>
+<h1>Тест: что мешает эфиру при блокировке</h1>
+<ol>
+  <li>Нажми вариант, дождись звука.</li>
+  <li>Заблокируй телефон, подожди 30 секунд.</li>
+  <li>Разблокируй — результат запишется в таблицу сам.</li>
+  <li>Следующий вариант. В конце — скриншот таблицы.</li>
+</ol>
 
-<button data-v="A"><b>A — как на заглушке</b>обычный плеер, без карточки на экране блокировки</button>
-<button data-v="B"><b>B — + карточка «Сейчас играет»</b>название, обложка и кнопки на экране блокировки</button>
-<button data-v="C"><b>C — + статус «играет» (как сейчас на сайте)</b>то же, что B, плюс сайт сам сообщает iPhone, что идёт воспроизведение</button>
-<button id="stop">Стоп</button>
-<button id="clear" style="text-align:center">Очистить журнал</button>
+<div id="variants"></div>
+<div class="row"><button id="stop">Стоп</button><button id="clear">Сбросить всё</button></div>
+
+<h2>Итог</h2>
+<table id="results"></table>
+
+<h2>Журнал</h2>
 <div id="log"></div>
 
-<audio id="a" preload="none"></audio>
 <script>
 var STREAM = 'https://icecast-vgtrk.cdnvideo.ru/capitalfmmp3';
-var audio = document.getElementById('a');
-var logEl = document.getElementById('log');
-var KEY = 'capitalLockTest';
-var variant = '-';
+var VARIANTS = [
+  { id: 'A', name: 'Как на заглушке', desc: 'обычный плеер, ничего на экран блокировки не передаём' },
+  { id: 'B', name: 'A + обложка и название', desc: 'карточка «Сейчас играет» с кнопками, как у нормальных плееров' },
+  { id: 'C', name: 'B + статус «играет»', desc: 'сайт сам сообщает iPhone статус, причём до старта звука (так было на сайте)' },
+  { id: 'D', name: 'B + смена трека каждые 15 с', desc: 'карточка обновляется на ходу, в том числе на заблокированном экране' },
+  { id: 'E', name: 'B + старое подключение', desc: 'постоянный адрес потока и режим crossorigin, как было на сайте раньше' },
+  { id: 'F', name: 'Всё как было на сайте', desc: 'C + D + E вместе' }
+];
 
-function read(){ try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } }
-function render(){ logEl.textContent = read().slice().reverse().join('\n'); }
+var KEY_LOG = 'capitalLockLog', KEY_RES = 'capitalLockRes';
+var audio = null, variant = '-', metaTimer = null, track = 0;
+var hiddenAt = 0, ctAtHide = 0, pausedWhileHidden = false, lastPauseAt = 0;
+
+function load(k, d){ try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
+function save(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function hhmmss(){ var d = new Date(), p = function(n){ return (n < 10 ? '0' : '') + n; };
+  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); }
 function log(what){
-  var d = new Date(), p = function(n){ return (n < 10 ? '0' : '') + n; };
-  var e = read();
-  e.push(p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + ' [' + variant + '] ' + what +
-         ' · ' + (audio.paused ? 'PAUSED' : 'play') + ' t' + (audio.currentTime || 0).toFixed(0) + (document.hidden ? ' [hidden]' : ''));
-  try { localStorage.setItem(KEY, JSON.stringify(e.slice(-120))); } catch (x) {}
-  render();
+  var e = load(KEY_LOG, []);
+  e.push(hhmmss() + ' [' + variant + '] ' + what + (audio ? ' · ' + (audio.paused ? 'PAUSED' : 'play') + ' t' + (audio.currentTime || 0).toFixed(0) : '') + (document.hidden ? ' [скрыт]' : ''));
+  save(KEY_LOG, e.slice(-150)); render();
 }
-
-['playing', 'pause', 'stalled', 'error', 'ended'].forEach(function(ev){
-  audio.addEventListener(ev, function(){ log(ev.toUpperCase()); });
-});
-document.addEventListener('visibilitychange', function(){ log(document.hidden ? '=== ЭКРАН ПОГАС' : '=== ВЕРНУЛИСЬ'); });
+function render(){
+  document.getElementById('log').textContent = load(KEY_LOG, []).slice().reverse().join('\n');
+  var res = load(KEY_RES, {}), html = '';
+  VARIANTS.forEach(function(v){
+    var r = res[v.id];
+    html += '<tr><td>' + v.id + '</td><td>' + v.name + '</td><td class="' + (r ? (r.ok ? 'ok' : 'bad') : 'wait') + '">' +
+      (r ? r.text : 'не проверен') + '</td></tr>';
+  });
+  document.getElementById('results').innerHTML = html;
+}
 
 function resetSession(){
   if (!('mediaSession' in navigator)) return;
@@ -61,35 +86,89 @@ function resetSession(){
     navigator.mediaSession.playbackState = 'none';
   } catch (e) {}
 }
-
-function start(v){
-  variant = v;
+function teardown(){
+  clearInterval(metaTimer); metaTimer = null;
+  if (audio){ audio.pause(); audio.removeAttribute('src'); audio.load(); audio.remove(); audio = null; }
   resetSession();
-  if (v !== 'A' && 'mediaSession' in navigator){
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: 'Тест ' + v, artist: 'CAPITAL — прямой эфир',
-      artwork: [{ src: 'apple-touch-icon.jpg', sizes: '500x500', type: 'image/jpeg' }]
-    });
-    navigator.mediaSession.setActionHandler('play', function(){ audio.play(); });
-    navigator.mediaSession.setActionHandler('pause', function(){ log('mediaSession PAUSE'); audio.pause(); });
-    navigator.mediaSession.setActionHandler('stop', function(){ log('mediaSession STOP'); audio.pause(); });
-    if (v === 'C') navigator.mediaSession.playbackState = 'playing';
-  }
-  audio.src = STREAM + '?_=' + Date.now();
-  audio.load();
-  audio.play().catch(function(e){ log('play() отказ: ' + e.name); });
-  document.querySelectorAll('[data-v]').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v') === v); });
-  log('СТАРТ варианта ' + v);
+}
+function setMeta(title){
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: title, artist: 'CAPITAL — прямой эфир',
+    artwork: [{ src: 'apple-touch-icon.jpg', sizes: '500x500', type: 'image/jpeg' }]
+  });
 }
 
-document.querySelectorAll('[data-v]').forEach(function(b){
-  b.addEventListener('click', function(){ start(b.getAttribute('data-v')); });
+function start(v){
+  teardown();
+  variant = v; track = 0; hiddenAt = 0; pausedWhileHidden = false;
+  var card = v !== 'A' && ('mediaSession' in navigator);
+  var status = v === 'C' || v === 'F';
+  var updates = v === 'D' || v === 'F';
+  var oldConn = v === 'E' || v === 'F';
+
+  audio = document.createElement('audio');
+  audio.preload = 'none';
+  if (oldConn){ audio.setAttribute('crossorigin', 'anonymous'); audio.setAttribute('src', STREAM); }
+  document.body.appendChild(audio);
+  ['playing', 'pause', 'waiting', 'stalled', 'error', 'ended'].forEach(function(ev){
+    audio.addEventListener(ev, function(){
+      if (ev === 'pause'){ lastPauseAt = Date.now(); if (document.hidden) pausedWhileHidden = true; }
+      log(ev.toUpperCase());
+    });
+  });
+
+  if (card){
+    setMeta('Тест ' + v);
+    navigator.mediaSession.setActionHandler('play', function(){ log('команда iOS: PLAY'); audio.play(); });
+    navigator.mediaSession.setActionHandler('pause', function(){ log('команда iOS: PAUSE'); audio.pause(); });
+    navigator.mediaSession.setActionHandler('stop', function(){ log('команда iOS: STOP'); audio.pause(); });
+    if (status) navigator.mediaSession.playbackState = 'playing';
+    if (updates) metaTimer = setInterval(function(){ track++; setMeta('Тест ' + v + ' · трек ' + track); }, 15000);
+  }
+  if (!oldConn) audio.src = STREAM + '?_=' + Date.now();
+  audio.load();
+  audio.play().catch(function(e){ log('play() отказ: ' + e.name); });
+  if (status){
+    audio.addEventListener('playing', function(){ navigator.mediaSession.playbackState = 'playing'; });
+    audio.addEventListener('pause', function(){ navigator.mediaSession.playbackState = 'paused'; });
+  }
+  document.querySelectorAll('[data-v]').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v') === v); });
+  log('СТАРТ');
+}
+
+document.addEventListener('visibilitychange', function(){
+  if (!audio || variant === '-') return;
+  if (document.hidden){
+    hiddenAt = Date.now(); ctAtHide = audio.currentTime || 0;
+    // a pause that lands right before the hide event is iOS reacting to the lock
+    pausedWhileHidden = (Date.now() - lastPauseAt) < 1500;
+    log('=== ЭКРАН ПОГАС');
+  } else if (hiddenAt){
+    var secs = (Date.now() - hiddenAt) / 1000;
+    var played = (audio.currentTime || 0) - ctAtHide;
+    log('=== ВЕРНУЛИСЬ через ' + secs.toFixed(0) + ' с, звук шёл ' + played.toFixed(0) + ' с');
+    if (secs >= 10){
+      var ok = !pausedWhileHidden && played >= secs * 0.8;
+      var res = load(KEY_RES, {});
+      res[variant] = { ok: ok, text: ok ? '✅ играл все ' + secs.toFixed(0) + ' с'
+        : '❌ встал: из ' + secs.toFixed(0) + ' с играл ' + Math.max(0, played).toFixed(0) + ' с' };
+      save(KEY_RES, res); render();
+    }
+    hiddenAt = 0;
+  }
 });
-document.getElementById('stop').addEventListener('click', function(){
-  audio.pause(); audio.removeAttribute('src'); audio.load(); resetSession(); log('СТОП');
-  document.querySelectorAll('[data-v]').forEach(function(b){ b.classList.remove('on'); });
+
+var box = document.getElementById('variants');
+VARIANTS.forEach(function(v){
+  var b = document.createElement('button');
+  b.setAttribute('data-v', v.id);
+  b.innerHTML = '<b>' + v.id + ' — ' + v.name + '</b><small>' + v.desc + '</small>';
+  b.addEventListener('click', function(){ start(v.id); });
+  box.appendChild(b);
 });
-document.getElementById('clear').addEventListener('click', function(){ localStorage.removeItem(KEY); render(); });
+document.getElementById('stop').addEventListener('click', function(){ log('СТОП'); teardown(); variant = '-';
+  document.querySelectorAll('[data-v]').forEach(function(b){ b.classList.remove('on'); }); });
+document.getElementById('clear').addEventListener('click', function(){ localStorage.removeItem(KEY_LOG); localStorage.removeItem(KEY_RES); render(); });
 render();
 </script>
 </body>
