@@ -2792,7 +2792,14 @@
   // reacting to audio, and background playback stays intact.
   var isIOS = /iP(hone|od|ad)/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (isIOS) graphFailed = true;
+  // On iOS also drop crossorigin: there is no analyser to feed, and a
+  // CORS-mode media element is the one remaining difference from the plain
+  // <audio> on capitalfm.moscow, which keeps playing through a screen lock.
+  // preload="none" means nothing has been fetched yet, so this is free.
+  if (isIOS){
+    graphFailed = true;
+    audioEl.removeAttribute('crossorigin');
+  }
 
   // Cheap CORS probe: if the CDN ever stops sending ACAO headers, the
   // crossorigin attribute would make playback fail outright — strip it
