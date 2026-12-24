@@ -2554,6 +2554,11 @@
   var video = document.querySelector('.subscribe-video');
   if (!box || !video || !window.CapitalLive || !window.CapitalLive.onPlayingChange) return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // iOS: a <video> playing on the page makes Safari pause all of the page's
+  // media when the screen locks — the live stream went down with the loop.
+  // On iPhone/iPad the still photo stays; the loop runs everywhere else.
+  if (/iP(hone|od|ad)/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return;
 
   window.CapitalLive.onPlayingChange(function(isPlaying){
     if (isPlaying){
