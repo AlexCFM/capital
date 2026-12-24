@@ -54,7 +54,9 @@ var VARIANTS = [
   { id: 'C', name: 'B + статус «играет»', desc: 'сайт сам сообщает iPhone статус, причём до старта звука (так было на сайте)' },
   { id: 'D', name: 'B + смена трека каждые 15 с', desc: 'карточка обновляется на ходу, в том числе на заблокированном экране' },
   { id: 'E', name: 'B + старое подключение', desc: 'постоянный адрес потока и режим crossorigin, как было на сайте раньше' },
-  { id: 'F', name: 'Всё как было на сайте', desc: 'C + D + E вместе' }
+  { id: 'F', name: 'Всё как было на сайте', desc: 'C + D + E вместе' },
+  { id: 'G', name: 'A + режим «музыка»', desc: 'простой плеер + audioSession = playback' },
+  { id: 'H', name: 'F + режим «музыка»', desc: 'всё как на сайте + audioSession = playback (новая версия сайта)' }
 ];
 
 var KEY_LOG = 'capitalLockLog', KEY_RES = 'capitalLockRes';
@@ -105,9 +107,16 @@ function start(v){
   teardown();
   variant = v; track = 0; hiddenAt = 0; pausedWhileHidden = false;
   var card = v !== 'A' && ('mediaSession' in navigator);
-  var status = v === 'C' || v === 'F';
-  var updates = v === 'D' || v === 'F';
-  var oldConn = v === 'E' || v === 'F';
+  var status = v === 'C' || v === 'F' || v === 'H';
+  var updates = v === 'D' || v === 'F' || v === 'H';
+  var oldConn = v === 'E' || v === 'F' || v === 'H';
+  var playbackSession = v === 'G' || v === 'H';
+  if (navigator.audioSession){
+    try { navigator.audioSession.type = playbackSession ? 'playback' : 'auto'; } catch (e) {}
+    log('audioSession = ' + navigator.audioSession.type);
+  } else if (playbackSession){
+    log('audioSession не поддерживается');
+  }
 
   audio = document.createElement('audio');
   audio.preload = 'none';

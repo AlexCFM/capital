@@ -1560,7 +1560,7 @@
        only Safari's own Share button can. So a tap here opens a two-step
        guide with an arrow at that button instead of doing nothing. -->
   <button class="ios-tip-main" id="ios-tip-open" type="button" aria-expanded="false">
-    <span class="ios-tip-title">Слушать CAPITAL как приложение — значок на экране «Домой»</span>
+    <span class="ios-tip-title">На iPhone эфир во вкладке Safari замолкает при блокировке экрана. Добавьте CAPITAL на экран «Домой» — и он будет играть. Как?</span>
     <span class="ios-tip-steps">
       <span>1. Внизу Safari нажмите «Поделиться» <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="2" fill="none"/></svg> (или «•••», затем «Поделиться»)</span>
       <span>2. Выберите «На экран „Домой“» → «Добавить»</span>
@@ -1803,21 +1803,13 @@
   var audio = document.getElementById('live-audio');
   var playButtons = document.querySelectorAll('.hero-play, .player-play, .np-play');
 
-  // iOS: play exactly the way the capitalfm.moscow stub does, which keeps
-  // going through a screen lock — a fresh src on every start and no
-  // Media Session metadata/playbackState from the page. The ?debug=1 log
-  // showed iOS pausing this element the moment the screen locked (PAUSE
-  // before visibilitychange); the stub does neither and keeps playing.
-  var IOS_PLAIN = /iP(hone|od|ad)/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  var STREAM_URL = audio ? audio.getAttribute('src') : '';
-  var hasMediaSession = ('mediaSession' in navigator) && !IOS_PLAIN;
-  function freshSource(){
-    if (IOS_PLAIN && STREAM_URL){
-      audio.src = STREAM_URL + (STREAM_URL.indexOf('?') < 0 ? '?' : '&') + '_=' + Date.now();
-    }
-    audio.load();
-  }
+  // Media Session (lock-screen card with title and artwork) is on for iOS
+  // too. Tested 24.12.2026 with locktest.html: a plain Safari tab on the
+  // listener's iPhone pauses ANY stream at screen lock — with or without
+  // the card, and the capitalfm.moscow stub does the same. Only a Home
+  // Screen install keeps playing, hence the tip further down.
+  var hasMediaSession = ('mediaSession' in navigator);
+  function freshSource(){ audio.load(); }
 
   var mediaSessionArtworkImg = document.querySelector('.player-play img');
   var mediaSessionArtwork = mediaSessionArtworkImg
@@ -1880,6 +1872,13 @@
   function doPlay(){
     if (!audio) return;
     userWantsPlaying = true;
+    // Audio Session API (Safari 16.4+): declare this as music playback, not
+    // ambient page sound. Without it iOS treats a Safari tab's audio as
+    // ambient and silences it at screen lock; 'playback' is what keeps a
+    // locked iPhone playing. Set inside the tap, before play().
+    if (navigator.audioSession){
+      try { navigator.audioSession.type = 'playback'; } catch (e) {}
+    }
     clearReconnect();
     setLoadingState(true);
     // Re-assert the Media Session metadata/state synchronously inside the
@@ -2233,9 +2232,6 @@
 
   function setMediaSessionMeta(text){
     if (!('mediaSession' in navigator)) return;
-    // iOS: the page doesn't claim the lock-screen card (see live playback)
-    if (/iP(hone|od|ad)/.test(navigator.userAgent) ||
-        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return;
     navigator.mediaSession.metadata = new MediaMetadata({
       title: text,
       artist: 'CAPITAL — прямой эфир',
